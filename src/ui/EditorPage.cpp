@@ -1,3 +1,4 @@
+#include "ui/AudioDevices.h"
 #include "ui/EditorPage.h"
 #include "core/Account.h"
 #include "core/Settings.h"
@@ -135,6 +136,10 @@ EditorPage::EditorPage(QWidget *parent) : QWidget(parent) {
     m_player = new QMediaPlayer(this);
     m_audio = new QAudioOutput(this);
     m_audio->setVolume(0.8f);
+    m_audio->setDevice(chosenOutput());
+    connect(&Settings::instance(), &Settings::changed, this, [this](const QString &k) {
+        if (k == "audio.outputDevice") m_audio->setDevice(chosenOutput());
+    });
     m_player->setAudioOutput(m_audio);
     m_player->setVideoOutput(m_video);
 

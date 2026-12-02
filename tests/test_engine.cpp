@@ -47,6 +47,29 @@ private Q_SLOTS:
         QCOMPARE(r.canvasSize(), QSize(1280, 720));
     }
 
+    void audioChangesApplyLive() {
+        auto &r = Recorder::instance();
+        auto &s = Settings::instance();
+        QTRY_VERIFY_WITH_TIMEOUT(r.bufferActive(), 10000);
+        for (const auto &m : r.microphones()) {   // none on a PC without a microphone, which is fine
+            QVERIFY(!m.first.isEmpty());
+            QVERIFY(!m.second.isEmpty() && m.second != "default");
+        }
+        const QVariant mode = s.get("audio.mode");
+        s.set("audio.mode", "both");
+        s.set("audio.micDevice", "{klipit-test-device}");
+        s.set("audio.micVolume", 150);
+        s.set("audio.gameVolume", 80);
+        r.applyAudio();
+        QVERIFY(r.bufferActive());   // switching microphones never restarts instant replay
+        s.set("audio.micDevice", "default");
+        s.set("audio.micVolume", 100);
+        s.set("audio.gameVolume", 100);
+        s.set("audio.mode", mode);
+        r.applyAudio();
+        QVERIFY(r.bufferActive());
+    }
+
     void instantReplaySavesAClip() {
         auto &r = Recorder::instance();
         QTest::qWait(6000);   // fill the 4-second buffer

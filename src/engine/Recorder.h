@@ -60,6 +60,8 @@ public:
     QVector<EncoderChoice> encoders() const;
     QString bestEncoder(const QString &codec) const;
     static QVector<MonitorInfo> monitors();
+    // Microphones Windows offers, as (name, device id); "default" is the Windows default.
+    QList<QPair<QString, QString>> microphones() const;
     QStringList loadedModules() const;
     static int bitrateKbps(int height, int fps, const QString &quality);
     double estimatedBufferMB() const;
@@ -72,6 +74,7 @@ public Q_SLOTS:
     void takeScreenshot();
     void setBufferPaused(bool paused);
     void applySettings();
+    void applyAudio();   // microphone and volume changes, live, without restarting the replay buffer
 
 Q_SIGNALS:
     void stateChanged();

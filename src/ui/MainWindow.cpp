@@ -8,6 +8,7 @@
 #include "core/WebUploader.h"
 #include "engine/Recorder.h"
 #include "ui/Art.h"
+#include "ui/AudioDevices.h"
 #include "ui/EditorPage.h"
 #include "ui/Pages.h"
 #include "ui/Toast.h"
@@ -168,6 +169,10 @@ MainWindow::MainWindow() {
     m_sound = new QSoundEffect(this);
     m_sound->setSource(QUrl("qrc:/sounds/clip.wav"));
     m_sound->setVolume(0.5f);   // the clip beep plays at 50 % volume
+    m_sound->setAudioDevice(chosenOutput());
+    connect(&Settings::instance(), &Settings::changed, this, [this](const QString &k) {
+        if (k == "audio.outputDevice") m_sound->setAudioDevice(chosenOutput());
+    });
 
     connect(&rec, &Recorder::stateChanged, this, &MainWindow::refreshStatus);
     connect(&rec, &Recorder::clipSaved, this, &MainWindow::onClipSaved);

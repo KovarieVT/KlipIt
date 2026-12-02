@@ -40,6 +40,7 @@ QJsonObject Settings::defaults() {
         {"audio", QJsonObject{
             {"mode", "game"},             // game | voice | both | off
             {"micDevice", "default"},
+            {"outputDevice", ""},         // where KlipIt plays its own sounds; "" = Windows default
             {"gameVolume", 100},
             {"micVolume", 100},
         }},

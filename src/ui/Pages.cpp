@@ -29,6 +29,11 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMediaDevices>
+#include <QAudioDevice>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QTimer>
 #include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
@@ -71,8 +76,83 @@ static QComboBox *combo(const QString &key, const QList<QPair<QString, QVariant>
         S().set(key, c->itemData(idx));
         saveAndApply(engine);
     });
+    // the same setting can sit on two pages: keep both showing the current choice
+    QObject::connect(&S(), &Settings::changed, c, [c, key](const QString &k) {
+        if (k != key) return;
+        const int i = c->findData(S().get(key));
+        if (i >= 0 && i != c->currentIndex()) {
+            QSignalBlocker block(c);
+            c->setCurrentIndex(i);
+        }
+    });
     return c;
 }
+
+namespace {
+// A device menu that re-reads the devices each time it opens, so a headset plugged in later shows up.
+class DeviceCombo : public QComboBox {
+public:
+    using Lister = std::function<QList<QPair<QString, QString>>()>;
+    DeviceCombo(const QString &key, const QString &defaultLabel, const QString &defaultValue, Lister list, std::function<void()> apply)
+        : m_key(key), m_defLabel(defaultLabel), m_defValue(defaultValue), m_list(std::move(list)) {
+        setMinimumWidth(320);
+        fill();
+        connect(this, &QComboBox::activated, this, [this, apply](int i) {
+            S().set(m_key, itemData(i).toString());
+            S().save();
+            if (apply) apply();
+        });
+    }
+    void showPopup() override {
+        fill();
+        QComboBox::showPopup();
+    }
+
+private:
+    void fill() {
+        QString cur = S().s(m_key);
+        if (cur.isEmpty()) cur = m_defValue;
+        QSignalBlocker block(this);
+        clear();
+        addItem(m_defLabel, m_defValue);
+        bool found = cur == m_defValue;
+        for (const auto &[name, id] : m_list()) {
+            addItem(name, id);
+            if (id == cur) found = true;
+        }
+        if (!found) addItem(tr("Your saved device (not plugged in right now)"), cur);   // keep the choice; it works again once connected
+        setCurrentIndex(qMax(0, findData(cur)));
+    }
+    QString m_key, m_defLabel, m_defValue;
+    Lister m_list;
+};
+
+// 0-200 % volume slider: applies live, saves once you let go
+QWidget *volumeSlider(const QString &key) {
+    auto *w = new QWidget;
+    auto *row = new QHBoxLayout(w);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto *sl = new QSlider(Qt::Horizontal);
+    sl->setRange(0, 200);
+    sl->setPageStep(10);
+    sl->setValue(S().i(key));
+    auto *label = new QLabel(QStringLiteral("%1%").arg(S().i(key)));
+    label->setMinimumWidth(48);
+    auto *saver = new QTimer(w);
+    saver->setSingleShot(true);
+    saver->setInterval(500);
+    QObject::connect(saver, &QTimer::timeout, saver, [] { S().save(); });
+    QObject::connect(sl, &QSlider::valueChanged, sl, [key, label, saver](int v) {
+        label->setText(QStringLiteral("%1%").arg(v));
+        S().set(key, v);
+        Recorder::instance().applyAudio();
+        saver->start();
+    });
+    row->addWidget(sl, 1);
+    row->addWidget(label);
+    return w;
+}
+} // namespace
 
 static QPushButton *primary(const QString &text) {
     auto *b = new QPushButton(text);
@@ -437,6 +517,29 @@ CapturePage::CapturePage(QWidget *parent) : Page(tr("Capture"), tr("How KlipIt r
                          "never Discord, browsers or other windows. If a game's anti-cheat blocks that, KlipIt records the game's monitor instead.")));
     c->addWidget(check(tr("Only keep instant replay running while a game is open"), "capture.onlyWhenGame", true));
     c->addWidget(check(tr("Show the mouse pointer in recordings"), "capture.cursor", true));
+
+    m_body->addWidget(card(&c, tr("Audio")));
+    auto *audio = new QFormLayout;
+    audio->setSpacing(10);
+    audio->addRow(tr("Record"), combo("audio.mode", {{tr("Game only"), "game"}, {tr("Voice only (microphone)"), "voice"},
+                                                     {tr("Game + voice (3 tracks: mixed, game, voice)"), "both"}, {tr("No audio"), "off"}}, true));
+    audio->addRow(tr("Game volume"), volumeSlider("audio.gameVolume"));
+    audio->addRow(tr("Microphone"), new DeviceCombo("audio.micDevice", tr("Windows default microphone"), "default",
+                                                    [] { return Recorder::instance().microphones(); },
+                                                    [] { Recorder::instance().applyAudio(); }));
+    audio->addRow(tr("Mic volume"), volumeSlider("audio.micVolume"));
+    audio->addRow(tr("KlipIt sounds on"), new DeviceCombo("audio.outputDevice", tr("Windows default speakers"), QString(),
+                                                          [] {
+                                                              QList<QPair<QString, QString>> out;
+                                                              for (const QAudioDevice &d : QMediaDevices::audioOutputs())
+                                                                  out << qMakePair(d.description(), QString::fromUtf8(d.id()));
+                                                              return out;
+                                                          },
+                                                          {}));
+    c->addLayout(audio);
+    c->addWidget(hint(tr("Game sound comes straight from the game, whichever speakers or headset it plays on, so Discord, music and other "
+                         "apps are never recorded. The microphone is recorded when Record includes your voice, and is also used to spot loud "
+                         "moments for highlights. KlipIt sounds are the clip beep and the video editor.")));
 
     m_body->addWidget(card(&c, tr("Video")));
     auto *form = new QFormLayout;

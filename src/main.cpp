@@ -14,6 +14,10 @@
 #include "ui/MainWindow.h"
 #include "ui/Splash.h"
 
+#include <QScrollBar>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
+#include <QComboBox>
 #include <QApplication>
 #include <QDesktopServices>
 #include <QFile>
@@ -43,6 +47,29 @@ static void applyInstallerChoices() {
     QFile::remove(f);
 }
 
+
+namespace {
+// Scrolling a page must never change a setting: menus, number boxes and sliders only take the mouse
+// wheel after they've been clicked. Until then the wheel scrolls the page they sit on.
+class WheelGuard : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *o, QEvent *e) override {
+        if (e->type() != QEvent::Polish && e->type() != QEvent::Wheel) return false;
+        auto *w = qobject_cast<QWidget *>(o);
+        if (!w || !(qobject_cast<QComboBox *>(w) || qobject_cast<QAbstractSpinBox *>(w) || qobject_cast<QAbstractSlider *>(w))) return false;
+        if (qobject_cast<QScrollBar *>(w)) return false;   // scroll bars keep scrolling
+        if (e->type() == QEvent::Polish) {
+            if (w->focusPolicy() & Qt::WheelFocus) w->setFocusPolicy(Qt::StrongFocus);   // the wheel alone no longer focuses them
+            return false;
+        }
+        if (w->hasFocus()) return false;
+        e->ignore();   // ignored + filtered: Qt hands the wheel to the parent, so the page scrolls
+        return true;
+    }
+};
+} // namespace
+
 int main(int argc, char **argv) {
     Q_INIT_RESOURCE(resources);
 #ifdef _WIN32
@@ -53,6 +80,7 @@ int main(int argc, char **argv) {
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "xcb");
 #endif
     QApplication app(argc, argv);
+    app.installEventFilter(new WheelGuard(&app));
     QApplication::setApplicationName(KL_APP_EXE);
     QApplication::setApplicationDisplayName(KL_APP_NAME);
     QApplication::setOrganizationName(KL_APP_ORG);

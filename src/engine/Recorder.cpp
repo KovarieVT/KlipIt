@@ -404,6 +404,13 @@ void Recorder::configureAudio() {
             if (m_mic) obs_set_output_source(2, m_mic);
         }
         if (m_mic) {
+            // switch microphones live when the choice changes
+            const QByteArray want = (s.s("audio.micDevice").isEmpty() ? QStringLiteral("default") : s.s("audio.micDevice")).toUtf8();
+            OBSDataAutoRelease cur = obs_source_get_settings(m_mic);
+            if (qstrcmp(obs_data_get_string(cur, "device_id"), want.constData()) != 0) {
+                obs_data_set_string(cur, "device_id", want.constData());
+                obs_source_update(m_mic, cur);
+            }
             obs_source_set_audio_mixers(m_mic, micMix);   // 0 = only listened to for highlights, never recorded
             obs_source_set_volume(m_mic, float(qBound(0, s.i("audio.micVolume"), 200)) / 100.f);
             if (hype && !m_micMeter) {
@@ -536,6 +543,31 @@ void Recorder::refresh() {
 void Recorder::setBufferPaused(bool paused) {
     m_userPaused = paused;
     refresh();
+}
+
+QList<QPair<QString, QString>> Recorder::microphones() const {
+    QList<QPair<QString, QString>> out;
+#ifdef _WIN32
+    const char *micId = "wasapi_input_capture";
+#else
+    const char *micId = "pulse_input_capture";
+#endif
+    if (!m_started) return out;
+    obs_properties_t *props = obs_get_source_properties(micId);
+    if (!props) return out;
+    if (obs_property_t *p = obs_properties_get(props, "device_id")) {
+        for (size_t i = 0; i < obs_property_list_item_count(p); ++i) {
+            const QString id = QString::fromUtf8(obs_property_list_item_string(p, i));
+            if (id.isEmpty() || id == "default") continue;   // the menu adds its own "Windows default"
+            out << qMakePair(QString::fromUtf8(obs_property_list_item_name(p, i)), id);
+        }
+    }
+    obs_properties_destroy(props);
+    return out;
+}
+
+void Recorder::applyAudio() {
+    if (m_started) configureAudio();
 }
 
 void Recorder::applySettings() {
