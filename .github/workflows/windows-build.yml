@@ -178,6 +178,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: KlipIt ${{ steps.ver.outputs.version }}
+          append_body: true   # keeps release notes written on GitHub; adds the download line after them
           body: |
             Download **KlipIt-${{ steps.ver.outputs.version }}-Setup.exe** below and run it.
             Windows may say "Windows protected your PC" because KlipIt isn't code-signed yet: click **More info**, then **Run anyway**.
