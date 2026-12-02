@@ -62,7 +62,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           $dist = "${{ github.workspace }}/obs-dist"
-          cmake --preset windows-x64 -DENABLE_FRONTEND=OFF -DENABLE_BROWSER=OFF -DENABLE_SCRIPTING=OFF -DENABLE_WEBSOCKET=OFF
+          # Newer compilers on the runners add warnings to OBS's own code; build it without warnings-as-errors.
+          $env:CL = '/wd4244'
+          cmake --preset windows-x64 --compile-no-warning-as-error -DENABLE_FRONTEND=OFF -DENABLE_BROWSER=OFF -DENABLE_SCRIPTING=OFF -DENABLE_WEBSOCKET=OFF
           cmake --build --preset windows-x64 --config RelWithDebInfo
           cmake --install build_x64 --config RelWithDebInfo --prefix $dist
           cmake --install build_x64 --config RelWithDebInfo --prefix $dist --component Development
